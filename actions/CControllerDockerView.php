@@ -65,22 +65,8 @@ class CControllerDockerView extends CController {
 		$groupids = CProfile::getArray(self::PROFILE_GROUPIDS, []);
 		$hostid = CProfile::get(self::PROFILE_HOSTID, '');
 
-		$groups = $groupids
-			? API::HostGroup()->get([
-				'output' => ['groupid', 'name'],
-				'groupids' => $groupids,
-				'preservekeys' => true
-			])
-			: [];
-
-		$docker_items = DockerCollector::items([
-			'output' => ['hostid'],
-			'groupids' => $groups ? array_keys($groups) : null,
-			'filter' => ['key_' => 'docker.containers.total'],
-			'monitored' => true
-		]);
-
-		$docker_hostids = array_keys(array_flip(array_column($docker_items, 'hostid')));
+		$groups = [];
+		$docker_hostids = DockerCollector::findHostIds($groupids, $groups);
 
 		$search_limit = CSettingsHelper::get(CSettingsHelper::SEARCH_LIMIT);
 
@@ -144,7 +130,7 @@ class CControllerDockerView extends CController {
 
 		$data = [
 			'filter' => [
-				'groupids' => $groups ? array_keys($groups) : [],
+				'groupids' => array_keys($groups),
 				'groups' => array_values($groups),
 				'hostid' => $hostid
 			],

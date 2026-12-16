@@ -5,6 +5,9 @@ namespace Modules\MonitorDocker\Includes;
 use API;
 use CSettingsHelper;
 use Manager;
+use Modules\MonitorDocker\Includes\Common\LatestValues;
+
+require_once __DIR__.'/common/bootstrap.php';
 
 class DockerCollector {
 	public const TEMPLATE_NAMES = ['Docker by Zabbix agent 2', 'Podman by Zabbix agent 2'];
@@ -15,6 +18,24 @@ class DockerCollector {
 		'docker.images' => self::PODMAN_API.'images/json]',
 		'docker.data_usage' => self::PODMAN_API.'system/df]',
 	];
+
+	// Zabbix returns the selected groups for the picker and all descendant IDs for the query.
+	public static function findHostIds(array $groupids, array &$groups): array {
+		$groups = [];
+		$scope = $groupids ? getSubGroups($groupids, $groups) : null;
+		if ($scope === []) {
+			return [];
+		}
+
+		$items = self::items([
+			'output' => ['hostid'],
+			'groupids' => $scope,
+			'filter' => ['key_' => 'docker.containers.total'],
+			'monitored' => true
+		]);
+
+		return array_values(array_unique(array_column($items, 'hostid')));
+	}
 
 	// Keep the existing metric maps and parsers independent of the runtime.
 	// Only translate the namespace, never a container name or the real item ID.
@@ -38,7 +59,7 @@ class DockerCollector {
 			$options[$mode]['key_'] = $keys;
 		}
 
-		$items = API::Item()->get($options);
+		$items = LatestValues::get($options);
 		$masters = array_flip(self::PODMAN_MASTERS);
 
 		foreach ($items as &$item) {

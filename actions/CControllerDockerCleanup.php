@@ -147,26 +147,14 @@ class CControllerDockerCleanup extends CController {
 
 		$sort = (string) CProfile::get(self::PROFILE_SORT, 'bytes');
 		$sortorder = (string) CProfile::get(self::PROFILE_SORTORDER, ZBX_SORT_DOWN);
-		$groups = $groupids
-			? API::HostGroup()->get([
-				'output' => ['groupid', 'name'],
-				'groupids' => $groupids,
-				'preservekeys' => true
-			])
-			: [];
-		$docker_items = DockerCollector::items([
-			'output' => ['hostid'],
-			'filter' => ['key_' => 'docker.containers.total'],
-			'monitored' => true
-		]);
-		$hostids = array_values(array_unique(array_column($docker_items, 'hostid')));
+		$groups = [];
+		$hostids = DockerCollector::findHostIds($groupids, $groups);
 
-		if (($filter_name !== '' || $groupids || $filter_tags) && $hostids) {
+		if (($filter_name !== '' || $filter_tags) && $hostids) {
 			$filter_candidates = API::Host()->get([
 				'output' => ['hostid', 'name'],
 				'selectInventory' => ['notes'],
 				'hostids' => $hostids,
-				'groupids' => $groupids ?: null,
 				'evaltype' => $filter_tag_evaltype,
 				'tags' => $filter_tags ?: null,
 				'inheritedTags' => true,
@@ -188,7 +176,6 @@ class CControllerDockerCleanup extends CController {
 				'output' => ['hostid', 'name'],
 				'selectInventory' => ['notes'],
 				'hostids' => $hostids,
-				'groupids' => $groupids ?: null,
 				'preservekeys' => true
 			])
 			: [];
@@ -317,11 +304,8 @@ class CControllerDockerCleanup extends CController {
 			'paging' => $paging,
 			'filter' => [
 				'name' => $filter_name,
-				'groupids' => $groups ? array_keys($groups) : [],
-				'groups' => array_map(
-					static fn (array $group): array => ['id' => $group['groupid'], 'name' => $group['name']],
-					array_values($groups)
-				),
+				'groupids' => array_keys($groups),
+				'groups' => array_values($groups),
 				'tag_evaltype' => $filter_tag_evaltype,
 				'tags' => $filter_tags
 			],

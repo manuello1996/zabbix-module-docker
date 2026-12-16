@@ -873,7 +873,6 @@ class CControllerDockerTab extends CController {
 
 		$paging = CPagerHelper::paginate($page, $mount_groups, ZBX_SORT_UP, $this->getTabUrl('mounts'));
 		$group_nodes = [];
-		$expand_all = $mount_count <= 6;
 
 		foreach ($mount_groups as $mount_group) {
 			$container_label_parts = [
@@ -929,11 +928,9 @@ class CControllerDockerTab extends CController {
 				]);
 			}
 
-			$body = RowDetails::grid([RowDetails::group(_('Mounts'), $table, records: true)])->addClass('docker-graphgroup-body');
-
-			if (!$expand_all) {
-				$body->setAttribute('hidden', 'hidden');
-			}
+			$body = RowDetails::grid([RowDetails::group(_('Mounts'), $table, records: true)])
+				->addClass('docker-graphgroup-body')
+				->setAttribute('hidden', 'hidden');
 
 			$head = (new CTag('button', true, [
 				(new CSpan())->addClass('docker-graphgroup-caret'),
@@ -943,8 +940,7 @@ class CControllerDockerTab extends CController {
 			]))
 				->setAttribute('type', 'button')
 				->addClass('docker-graphgroup-head')
-				->addClass($expand_all ? 'docker-graphgroup-open' : null)
-				->setAttribute('aria-expanded', $expand_all ? 'true' : 'false');
+				->setAttribute('aria-expanded', 'false');
 
 			$group_nodes[] = (new CDiv([
 				$head,

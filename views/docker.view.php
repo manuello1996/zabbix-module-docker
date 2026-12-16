@@ -68,8 +68,7 @@ $filterbar = (new CForm('get'))
 						'srctbl' => 'host_groups',
 						'srcfld1' => 'groupid',
 						'dstfrm' => 'docker_filterbar',
-						'dstfld1' => 'filter_groupids_',
-						'with_monitored_items' => true
+						'dstfld1' => 'filter_groupids_'
 					]
 				]
 			]))->setWidth(ZBX_TEXTAREA_FILTER_STANDARD_WIDTH),

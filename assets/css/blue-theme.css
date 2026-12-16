@@ -296,6 +296,10 @@
 	font-variant-numeric: tabular-nums;
 }
 
+.docker-graphgroup-body[hidden] {
+	display: none;
+}
+
 .docker-graphgroup-body:not([data-module-detail-grid]) {
 	padding: 8px 14px 12px;
 	border-top: 1px solid var(--docker-card-border);

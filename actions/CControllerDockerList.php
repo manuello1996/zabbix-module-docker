@@ -160,28 +160,14 @@ class CControllerDockerList extends CController {
 			];
 		}
 
-		$groups = $groupids
-			? API::HostGroup()->get([
-				'output' => ['groupid', 'name'],
-				'groupids' => $groupids,
-				'preservekeys' => true
-			])
-			: [];
+		$groups = [];
+		$docker_hostids = DockerCollector::findHostIds($groupids, $groups);
 
-		$docker_items = DockerCollector::items([
-			'output' => ['hostid'],
-			'filter' => ['key_' => 'docker.containers.total'],
-			'monitored' => true
-		]);
-
-		$docker_hostids = array_unique(array_column($docker_items, 'hostid'));
-
-		if (($filter_name !== '' || $groupids || $filter_tags) && $docker_hostids) {
+		if (($filter_name !== '' || $filter_tags) && $docker_hostids) {
 			$filter_candidates = API::Host()->get([
 				'output' => ['hostid', 'name'],
 				'selectInventory' => ['notes'],
 				'hostids' => $docker_hostids,
-				'groupids' => $groupids ?: null,
 				'evaltype' => $filter_tag_evaltype,
 				'tags' => $filter_tags ?: null,
 				'inheritedTags' => true,
@@ -222,7 +208,6 @@ class CControllerDockerList extends CController {
 				'selectTags' => ['tag', 'value'],
 				'selectInheritedTags' => ['tag', 'value'],
 				'hostids' => $docker_hostids,
-				'groupids' => $groupids ?: null,
 				'preservekeys' => true,
 				'sortfield' => 'name',
 				'limit' => $search_limit + 1
@@ -279,11 +264,8 @@ class CControllerDockerList extends CController {
 		$response = new CControllerResponseData([
 			'filter' => [
 				'name' => $filter_name,
-				'groupids' => $groups ? array_keys($groups) : [],
-				'groups' => array_map(
-					static fn (array $group): array => ['id' => $group['groupid'], 'name' => $group['name']],
-					array_values($groups)
-				),
+				'groupids' => array_keys($groups),
+				'groups' => array_values($groups),
 				'problems' => $filter_problems,
 				'docker_problems' => $filter_docker_problems,
 				'container_states' => $filter_container_states,
