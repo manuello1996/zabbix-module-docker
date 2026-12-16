@@ -9,7 +9,9 @@ require_once dirname(__DIR__).'/includes/common/bootstrap.php';
 
 $image_age = DockerImageAge::get();
 
-$this->addJsFile('class.tagfilteritem.js');
+if ((int) ZABBIX_VERSION < 8) {
+	$this->addJsFile('class.tagfilteritem.js');
+}
 $this->includeJsFile('docker.list.js.php', ['refresh_interval' => $data['refresh_interval']]);
 
 $makeStatSegment = static function (string $modifier, string $label, string $value, string $unit): CDiv {

@@ -17,7 +17,9 @@ require_once dirname(__DIR__).'/includes/common/bootstrap.php';
 
 \Modules\MonitorDocker\Includes\Common\ItemActions::init($this);
 
-$this->addJsFile('class.calendar.js');
+if ((int) ZABBIX_VERSION < 8) {
+	$this->addJsFile('class.calendar.js');
+}
 $this->addJsFile('gtlc.js');
 
 $this->includeJsFile('docker.view.js.php');

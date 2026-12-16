@@ -6,7 +6,9 @@ use Modules\MonitorDocker\Includes\DockerFormatter;
 
 require_once dirname(__DIR__).'/includes/common/bootstrap.php';
 
-$this->addJsFile('class.tagfilteritem.js');
+if ((int) ZABBIX_VERSION < 8) {
+	$this->addJsFile('class.tagfilteritem.js');
+}
 
 $make_stat = static function (string $label, $value): CDiv {
 	return Summary::card($label, (string) $value);

@@ -4,7 +4,7 @@
 	"type": "module",
 	"name": "Container Monitoring",
 	"namespace": "MonitorDocker",
-	"version": "1.5.0",
+	"version": "1.6.0",
 	"author": "Manuel Pesenti",
 	"description": "Docker and Podman container overview and per-container metrics collected by Zabbix agent 2.",
 	"actions": {

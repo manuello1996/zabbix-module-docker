@@ -304,6 +304,11 @@ class DockerCollector {
 		return self::collectProblemsByHosts($hostids, true);
 	}
 
+	private static function triggerDiscoveryOption(): string {
+		return defined('ZABBIX_VERSION') && (int) ZABBIX_VERSION >= 8
+			? 'selectDiscoveryData' : 'selectTriggerDiscovery';
+	}
+
 	public static function dockerTemplateTriggerIds(array $triggerids): array {
 		if (!$triggerids) {
 			return [];
@@ -312,7 +317,7 @@ class DockerCollector {
 		$triggers = API::Trigger()->get([
 			'output' => ['templateid'],
 			'triggerids' => $triggerids,
-			'selectTriggerDiscovery' => ['parent_triggerid'],
+			self::triggerDiscoveryOption() => ['parent_triggerid'],
 			'preservekeys' => true
 		]);
 
@@ -334,7 +339,7 @@ class DockerCollector {
 		];
 
 		if ($docker_template_only) {
-			$trigger_options['selectTriggerDiscovery'] = ['parent_triggerid'];
+			$trigger_options[self::triggerDiscoveryOption()] = ['parent_triggerid'];
 		}
 
 		$triggers = API::Trigger()->get($trigger_options);
@@ -424,7 +429,7 @@ class DockerCollector {
 		$parents = [];
 
 		foreach ($known_triggers as $triggerid => $trigger) {
-			$discovery_parentid = (string) ($trigger['triggerDiscovery']['parent_triggerid'] ?? '0');
+			$discovery_parentid = (string) ($trigger['discoveryData']['parent_triggerid'] ?? $trigger['triggerDiscovery']['parent_triggerid'] ?? '0');
 			$parents[$triggerid] = $discovery_parentid !== '0'
 				? $discovery_parentid
 				: (string) ($trigger['templateid'] ?? '0');
@@ -445,7 +450,7 @@ class DockerCollector {
 			$ancestors = API::Trigger()->get([
 				'output' => ['templateid'],
 				'triggerids' => array_keys($pending),
-				'selectTriggerDiscovery' => ['parent_triggerid'],
+				self::triggerDiscoveryOption() => ['parent_triggerid'],
 				'preservekeys' => true
 			]);
 			$ancestor_prototypes = API::TriggerPrototype()->get([
@@ -456,7 +461,7 @@ class DockerCollector {
 			$pending = [];
 
 			foreach ($ancestors + $ancestor_prototypes as $triggerid => $trigger) {
-				$discovery_parentid = (string) ($trigger['triggerDiscovery']['parent_triggerid'] ?? '0');
+				$discovery_parentid = (string) ($trigger['discoveryData']['parent_triggerid'] ?? $trigger['triggerDiscovery']['parent_triggerid'] ?? '0');
 				$parentid = $discovery_parentid !== '0'
 					? $discovery_parentid
 					: (string) ($trigger['templateid'] ?? '0');
