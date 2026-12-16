@@ -41,7 +41,7 @@ class CControllerDockerSparkline extends CController {
 		}
 
 		$itemids = array_values(array_unique($this->getInput('itemids')));
-		$this->items = API::Item()->get([
+		$this->items = DockerCollector::items([
 			'output' => ['itemid', 'key_', 'value_type'],
 			'hostids' => $this->getInput('hostid'),
 			'itemids' => $itemids,

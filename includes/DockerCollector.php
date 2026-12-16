@@ -7,7 +7,50 @@ use CSettingsHelper;
 use Manager;
 
 class DockerCollector {
-	private const DOCKER_TEMPLATE_NAME_FRAGMENT = 'Docker by Zabbix agent 2';
+	public const TEMPLATE_NAMES = ['Docker by Zabbix agent 2', 'Podman by Zabbix agent 2'];
+
+	private const PODMAN_API = 'web.page.get[http://127.0.0.1:{$PODMAN.PORT}/{$PODMAN.COMPAT.API.VERSION}/';
+	private const PODMAN_MASTERS = [
+		'docker.ping' => self::PODMAN_API.'_ping]',
+		'docker.images' => self::PODMAN_API.'images/json]',
+		'docker.data_usage' => self::PODMAN_API.'system/df]',
+	];
+
+	// Keep the existing metric maps and parsers independent of the runtime.
+	// Only translate the namespace, never a container name or the real item ID.
+	public static function items(array $options): array {
+		$mode = isset($options['search']['key_']) ? 'search' : 'filter';
+		if (isset($options[$mode]['key_'])) {
+			$keys = (array) $options[$mode]['key_'];
+
+			foreach ($keys as $key) {
+				$alias = self::PODMAN_MASTERS[$key] ?? preg_replace('/^(lxp\.)?docker\./', '$1podman.', $key);
+
+				if ($alias !== $key) {
+					$keys[] = $alias;
+				}
+			}
+
+			if ($mode === 'search') {
+				$options['searchByAny'] = true;
+			}
+
+			$options[$mode]['key_'] = $keys;
+		}
+
+		$items = API::Item()->get($options);
+		$masters = array_flip(self::PODMAN_MASTERS);
+
+		foreach ($items as &$item) {
+			if (isset($item['key_'])) {
+				$key = $item['key_'];
+				$item['key_'] = $masters[$key] ?? preg_replace('/^(lxp\.)?podman\./', '$1docker.', $key);
+			}
+		}
+		unset($item);
+
+		return $items;
+	}
 
 	public const HOST_KEYS = [
 		'docker.containers.total' => 'total',
@@ -42,6 +85,34 @@ class DockerCollector {
 
 	private const SPARKLINE_POINTS = 60;
 
+	// An empty list is valid. A missing or malformed snapshot cannot prove non-use.
+	public static function snapshot(string $raw): ?array {
+		if (!str_starts_with(ltrim($raw), '[')) {
+			return null;
+		}
+
+		$rows = json_decode($raw, true);
+		if (!is_array($rows)) {
+			return null;
+		}
+
+		foreach ($rows as $row) {
+			if (!is_array($row)) {
+				return null;
+			}
+		}
+
+		return $rows;
+	}
+
+	public static function volumeReferences(array $volume): ?int {
+		$count = $volume['UsageData']['RefCount'] ?? null;
+
+		return (is_int($count) && $count >= 0) || (is_string($count) && ctype_digit($count))
+			? (int) $count
+			: null;
+	}
+
 	public static function hasRecentValue(array $item): bool {
 		static $minimum_clock = null;
 
@@ -52,9 +123,42 @@ class DockerCollector {
 		return (int) ($item['lastclock'] ?? 0) >= $minimum_clock;
 	}
 
+	// Read the actual polling interval even when the template uses HTTP master items.
+	public static function freshness(string $hostid, array $items): array {
+		$oldest = null;
+		$masters = [];
+		$delays = [];
+
+		foreach ($items as $item) {
+			$clock = (int) $item['lastclock'];
+			if ($clock > 0 && ($oldest === null || $clock < $oldest)) {
+				$oldest = $clock;
+			}
+
+			if (!empty($item['master_itemid'])) {
+				$masters[$item['master_itemid']] = $item['master_itemid'];
+			}
+			elseif (!empty($item['delay'])) {
+				$delays[] = $item['delay'];
+			}
+		}
+
+		if ($masters) {
+			$pollers = API::Item()->get([
+				'output' => ['delay'],
+				'hostids' => $hostid,
+				'itemids' => array_values($masters),
+				'monitored' => true
+			]);
+			$delays = array_merge($delays, array_column($pollers, 'delay'));
+		}
+
+		return ['clock' => $oldest, 'delays' => array_unique(array_filter($delays))];
+	}
+
 	public static function collect(string $hostid): array {
-		$items = API::Item()->get([
-			'output' => ['itemid', 'key_', 'lastvalue', 'lastclock'],
+		$items = self::items([
+			'output' => ['itemid', 'key_', 'lastvalue', 'lastclock', 'master_itemid', 'delay'],
 			'hostids' => $hostid,
 			'search' => ['key_' => array_merge(array_keys(self::HOST_KEYS), array_keys(self::CONTAINER_KEYS))],
 			'searchByAny' => true,
@@ -64,9 +168,7 @@ class DockerCollector {
 			'preservekeys' => true
 		]);
 
-		if (!$items) {
-			return ['overview' => self::emptyOverview(), 'containers' => []];
-		}
+		$sources = [];
 
 		$overview = self::emptyOverview();
 		$containers = [];
@@ -86,6 +188,10 @@ class DockerCollector {
 			}
 
 			$field = self::CONTAINER_KEYS[$prefix];
+			if ($field === 'status' || $field === 'cpu') {
+				$sources[] = $item;
+			}
+
 			$name = ltrim($container, '/');
 
 			if (!array_key_exists($name, $containers)) {
@@ -99,7 +205,7 @@ class DockerCollector {
 
 		foreach ($containers as &$container) {
 			$container['is_running'] = $container['status'] === 'running';
-			$container['uptime'] = ($container['is_running'] && $container['started'] !== null)
+			$container['uptime'] = ($container['is_running'] && (int) $container['started'] > 0)
 				? max(0, time() - (int) $container['started'])
 				: null;
 		}
@@ -117,13 +223,17 @@ class DockerCollector {
 
 		ksort($containers);
 
-		return ['overview' => $overview, 'containers' => array_values($containers)];
+		return [
+			'overview' => $overview,
+			'containers' => array_values($containers),
+			'freshness' => self::freshness($hostid, $sources)
+		];
 	}
 
 	public static function nodeInfo(string $hostid): array {
 		$info = array_fill_keys(array_values(self::NODE_KEYS), null);
 
-		$items = API::Item()->get([
+		$items = self::items([
 			'output' => ['key_', 'lastvalue', 'lastclock'],
 			'hostids' => $hostid,
 			'filter' => ['key_' => array_keys(self::NODE_KEYS)],
@@ -263,7 +373,8 @@ class DockerCollector {
 
 		$templates = API::Template()->get([
 			'output' => [],
-			'search' => ['name' => self::DOCKER_TEMPLATE_NAME_FRAGMENT],
+			'search' => ['name' => self::TEMPLATE_NAMES],
+			'searchByAny' => true,
 			'preservekeys' => true
 		]);
 

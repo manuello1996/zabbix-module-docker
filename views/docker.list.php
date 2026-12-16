@@ -17,14 +17,14 @@ $makeStatSegment = static function (string $modifier, string $label, string $val
 };
 
 $html_page = (new CHtmlPage())
-	->setTitle(_('Docker nodes'))
+	->setTitle(_('Container nodes'))
 	->setControls(
 		(new CTag('nav', true,
 			(new CList())
 				->addItem((new CTag('button', true, _('Refresh')))->setAttribute('type', 'button')->setId('docker-list-refresh'))
 				->addItem(AutoRefresh::control('docker-list-auto-refresh', $data['refresh_interval']))
 				->addItem(new CRedirectButton(
-					_('Docker Cleanup'),
+					_('Container cleanup'),
 					(new CUrl('zabbix.php'))->setArgument('action', 'docker.cleanup')
 				))
 				->addItem(
@@ -106,10 +106,10 @@ $filter_right = (new CFormGrid())
 		)
 	])
 	->addItem([
-		new CLabel(_('Docker template'), 'filter_docker_problems'),
+		new CLabel(_('Container template'), 'filter_docker_problems'),
 		new CFormField(
 			(new CCheckBox('filter_docker_problems', 1))
-				->setLabel(_('Show only hosts with Docker template problems'))
+				->setLabel(_('Show only hosts with container template problems'))
 				->setChecked((int) $data['filter']['docker_problems'] === 1)
 				->setUncheckedValue(0)
 		)
@@ -137,17 +137,17 @@ $html_page->addItem(
 	]))->addClass('docker-section')
 );
 
-$no_data_message = _('No Docker nodes found. Link the "Docker by Zabbix agent 2" template to your hosts.');
+$no_data_message = _('No container nodes found. Link the Docker or Podman template to your hosts.');
 
 if ($data['filter']['docker_problems']) {
-	$no_data_message = _('No Docker hosts with Docker template problems found.');
+	$no_data_message = _('No container hosts with container template problems found.');
 }
 elseif ($data['filter']['problems']) {
-	$no_data_message = _('No Docker hosts with problems found.');
+	$no_data_message = _('No container hosts with problems found.');
 }
 elseif ($data['filter']['name'] !== '' || $data['filter']['groupids']
 		|| $data['filter']['container_states'] || $data['filter']['tags']) {
-	$no_data_message = _('No Docker hosts match the selected filters.');
+	$no_data_message = _('No container hosts match the selected filters.');
 }
 
 $table = (new CTableInfo())
@@ -209,7 +209,7 @@ $html_page
 	->addItem(
 		(new CDiv([
 
-			(new CTag('h4', true, _('Docker nodes')))->addClass('docker-section-title'),
+			(new CTag('h4', true, _('Container nodes')))->addClass('docker-section-title'),
 			AutoRefresh::status('docker-list-refresh-status'),
 			$table,
 

@@ -13,12 +13,12 @@ $make_stat = static function (string $label, $value): CDiv {
 };
 
 $html_page = (new CHtmlPage())
-	->setTitle(_('Docker Cleanup'))
+	->setTitle(_('Container cleanup'))
 	->setControls(
 		(new CTag('nav', true,
 			(new CList())->addItem(
 				(new CRedirectButton(
-					_('Docker nodes'),
+					_('Container nodes'),
 					(new CUrl('zabbix.php'))->setArgument('action', 'docker.list')
 				))->addClass(ZBX_STYLE_BTN_ALT)
 			)
@@ -97,7 +97,7 @@ $html_page->addItem(
 
 $html_page->addItem(
 	(new CDiv(sprintf(
-		_('Read-only candidates from retained Docker items. Data is available for %1$s of %2$s Docker hosts. Stopped-container counts use the retained host metric. Unused-image detection follows the Images tab for %3$s hosts with complete container-to-image matching.'),
+		_('Read-only candidates from retained container items. Data is available for %1$s of %2$s container hosts. Stopped-container counts use the retained host metric. Unused-image detection follows the Images tab for %3$s hosts with complete container-to-image matching.'),
 		$data['totals']['hosts_with_data'],
 		$data['hosts_scanned'],
 		$data['totals']['hosts_with_image_data']
@@ -108,7 +108,7 @@ $sort_url = (new CUrl('zabbix.php'))->setArgument('action', 'docker.cleanup');
 
 $table = (new CTableInfo())
 	->setHeader([
-		SortableHeader::native(_('Docker host'), 'name', $data['sort'], $data['sortorder'], $sort_url->getUrl()),
+		SortableHeader::native(_('Container host'), 'name', $data['sort'], $data['sortorder'], $sort_url->getUrl()),
 		SortableHeader::native(_('Notes'), 'notes', $data['sort'], $data['sortorder'], $sort_url->getUrl()),
 		SortableHeader::native(_('Unused images'), 'images', $data['sort'], $data['sortorder'], $sort_url->getUrl()),
 		SortableHeader::native(_('Stopped containers'), 'containers', $data['sort'], $data['sortorder'], $sort_url->getUrl()),
@@ -116,7 +116,7 @@ $table = (new CTableInfo())
 		SortableHeader::native(_('Potentially reclaimable'), 'bytes', $data['sort'], $data['sortorder'], $sort_url->getUrl()),
 		SortableHeader::native(_('Updated'), 'lastclock', $data['sort'], $data['sortorder'], $sort_url->getUrl())
 	])
-	->setNoDataMessage(_('No cleanup candidates found in the retained Docker data. A host without retained image, container-state or volume data is not treated as clean.'));
+	->setNoDataMessage(_('No cleanup candidates found in the retained container data. A host without retained image, container-state or volume data is not treated as clean.'));
 
 foreach ($data['hosts'] as $host) {
 	$detail_url = (new CUrl('zabbix.php'))
@@ -139,7 +139,7 @@ foreach ($data['hosts'] as $host) {
 
 $html_page
 	->addItem((new CDiv([
-		(new CTag('h4', true, _('Docker Cleanup')))->addClass('docker-section-title'),
+		(new CTag('h4', true, _('Container cleanup')))->addClass('docker-section-title'),
 		$table,
 		$data['paging']
 	]))->addClass('docker-section'))

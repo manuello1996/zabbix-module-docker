@@ -148,73 +148,41 @@ class CControllerDockerTab extends CController {
 			->setArgument('tab', $tab);
 	}
 
-	private function tabDataSources(string $tab): array {
-		return match ($tab) {
-			'node' => [
-				['docker.ping', 'docker.ping'],
-				['docker.images_size', 'docker.data_usage']
-			],
-			'images' => [
-				['docker.image.created[', 'docker.images']
-			],
-			'volumes' => [['docker.volumes.raw', 'docker.data_usage']],
-			'mounts' => [['docker.containers.mounts', 'docker.containers']],
-			'networks' => [
-				['docker.container_info.networks[', 'docker.container_info[']
-			],
-			'compose' => [
-				['docker.containers.labels', 'docker.containers.labels.raw']
-			],
-			'graphs' => [
-				['docker.container_stats.cpu_pct_usage[', 'docker.container_stats[']
-			],
-			'problems' => [[null, null]],
-			default => []
-		};
-	}
-
 	private function makeDataSourceStrip(string $hostid, string $tab): ?CDiv {
-		$sources = $this->tabDataSources($tab);
-
-		if (!$sources) {
-			return null;
-		}
-
-		$clocks = [];
-		$delays = [];
-		$is_live = false;
-
-		foreach ($sources as $source) {
-			[$stored_key, $master_key] = $source;
-
-			if ($stored_key === null) {
-				$is_live = true;
-				continue;
-			}
-
-			foreach ($this->dataSourceItems($hostid, $stored_key, ['lastclock']) as $item) {
-				if ((int) $item['lastclock'] > 0) {
-					$clocks[] = (int) $item['lastclock'];
-				}
-			}
-
-			foreach ($this->dataSourceItems($hostid, $master_key, ['delay']) as $item) {
-				if ($item['delay'] !== '' && $item['delay'] !== '0') {
-					$delays[] = (string) $item['delay'];
-				}
-			}
-		}
-
-		if ($is_live) {
+		if ($tab === 'problems') {
 			$updated = _('Live');
 			$interval = _('On page load');
 		}
 		else {
-			$updated = $clocks
-				? zbx_date2str(DATE_TIME_FORMAT_SECONDS, min($clocks)).' ('.zbx_date2age(min($clocks)).')'
+			$keys = match ($tab) {
+				'node' => ['docker.ping', 'docker.images_size'],
+				'images' => ['docker.image.created['],
+				'volumes' => ['docker.volumes.raw'],
+				'mounts' => ['docker.containers.mounts'],
+				'networks' => ['docker.container_info.networks['],
+				'compose' => ['docker.containers.labels'],
+				'graphs' => ['docker.container_stats.cpu_pct_usage['],
+				default => []
+			};
+
+			if (!$keys) {
+				return null;
+			}
+
+			$prefix = str_ends_with($keys[0], '[');
+			$items = DockerCollector::items([
+				'output' => ['lastclock', 'master_itemid', 'delay'],
+				'hostids' => $hostid,
+				($prefix ? 'search' : 'filter') => ['key_' => $keys],
+				'startSearch' => $prefix,
+				'monitored' => true
+			]);
+			$source = DockerCollector::freshness($hostid, $items);
+			$clock = $source['clock'];
+			$updated = $clock
+				? zbx_date2str(DATE_TIME_FORMAT_SECONDS, $clock).' ('.zbx_date2age($clock).')'
 				: _('No value received');
-			$delays = array_values(array_unique($delays));
-			$interval = $delays ? implode(', ', $delays) : '-';
+			$interval = $source['delays'] ? implode(', ', $source['delays']) : '-';
 		}
 
 		return (new CDiv([
@@ -223,27 +191,9 @@ class CControllerDockerTab extends CController {
 		]))->addClass('docker-data-freshness');
 	}
 
-	private function dataSourceItems(string $hostid, string $key, array $output): array {
-		$query = [
-			'output' => $output,
-			'hostids' => $hostid,
-			'monitored' => true
-		];
-
-		if (str_ends_with($key, '[')) {
-			$query['search'] = ['key_' => $key];
-			$query['startSearch'] = true;
-		}
-		else {
-			$query['filter'] = ['key_' => $key];
-		}
-
-		return API::Item()->get($query);
-	}
-
 	private function makeNodePanel(string $hostid): CDiv {
 		$highlight_keys = [
-			'docker.ping' => [_('Docker engine'), 'ping'],
+			'docker.ping' => [_('Container engine'), 'ping'],
 			'docker.ncpu' => [_('CPUs'), 'raw'],
 			'docker.mem.total' => [_('Memory'), 'bytes'],
 			'docker.images.total' => [_('Images'), 'raw'],
@@ -257,8 +207,8 @@ class CControllerDockerTab extends CController {
 			'docker.os_type' => _('OS type'),
 			'docker.architecture' => _('Architecture'),
 			'docker.kernel_version' => _('Kernel version'),
-			'docker.server_version' => _('Docker version'),
-			'lxp.docker.compose_version' => _('Docker compose version'),
+			'docker.server_version' => _('Engine version'),
+			'lxp.docker.compose_version' => _('Compose version'),
 			'docker.driver' => _('Storage driver'),
 			'docker.logging_driver' => _('Logging driver'),
 			'docker.cgroup_driver' => _('Cgroup driver'),
@@ -268,7 +218,7 @@ class CControllerDockerTab extends CController {
 			'docker.nfd' => _('File descriptors')
 		];
 
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['itemid', 'key_', 'lastvalue', 'lastclock'],
 			'hostids' => $hostid,
 			'filter' => ['key_' => array_merge(array_keys($highlight_keys), array_keys($property_keys))],
@@ -290,8 +240,8 @@ class CControllerDockerTab extends CController {
 		foreach ($highlight_keys as $key => [$label, $format]) {
 			$value = $values[$key] ?? null;
 
-			if ($format === 'ping') {
-				$pill_value = $value !== null && (int) $value === 1
+			if ($format === 'ping' && $value !== null) {
+				$pill_value = (int) $value === 1
 					? (new CSpan(_('Up')))->addClass('docker-status-running')
 					: (new CSpan(_('Down')))->addClass('docker-status-stopped');
 			}
@@ -332,7 +282,7 @@ class CControllerDockerTab extends CController {
 		$image_age = DockerImageAge::get();
 		$search_limit = (int) CSettingsHelper::get(CSettingsHelper::SEARCH_LIMIT);
 
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['itemid', 'name', 'key_', 'units', 'value_type', 'lastvalue', 'lastclock'],
 			'selectValueMap' => ['mappings'],
 			'hostids' => $hostid,
@@ -407,19 +357,20 @@ class CControllerDockerTab extends CController {
 					'strlen'
 				));
 
+				$container_count++;
 				if (!$names) {
+					$unmatched_containers++;
 					continue;
 				}
 
-				$container_count++;
 				$container_name = $names[0];
 				$image_id = (string) (
 					$container['ImageID'] ?? $container_image_ids[$container_name] ?? ''
 				);
 				$normalized_id = preg_replace('/^sha256:/', '', $image_id);
 				$image_ref = (string) ($container['Image'] ?? '');
-				$image_key = $normalized_id !== '' && array_key_exists($normalized_id, $image_ids)
-					? $image_ids[$normalized_id]
+				$image_key = $normalized_id !== ''
+					? ($image_ids[$normalized_id] ?? null)
 					: ($image_names[$image_ref] ?? null);
 
 				if ($image_key === null) {
@@ -595,7 +546,7 @@ class CControllerDockerTab extends CController {
 	}
 
 	private function textItemValue(string $hostid, string $key): ?string {
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['lastvalue', 'lastclock'],
 			'hostids' => $hostid,
 			'filter' => ['key_' => $key],
@@ -611,7 +562,7 @@ class CControllerDockerTab extends CController {
 	}
 
 	private function getContainerDataset(string $hostid, string $key): array {
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['lastvalue', 'lastclock'],
 			'hostids' => $hostid,
 			'filter' => ['key_' => $key],
@@ -629,7 +580,7 @@ class CControllerDockerTab extends CController {
 			return ['status' => 'missing', 'containers' => [], 'lastclock' => 0];
 		}
 
-		$containers = json_decode($item['lastvalue'], true);
+		$containers = DockerCollector::snapshot($item['lastvalue']);
 
 		return is_array($containers)
 			? [
@@ -645,7 +596,7 @@ class CControllerDockerTab extends CController {
 	}
 
 	private function getContainerImageIds(string $hostid): array {
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['key_', 'lastvalue', 'lastclock'],
 			'hostids' => $hostid,
 			'search' => ['key_' => 'docker.container_info.image_id['],
@@ -671,7 +622,7 @@ class CControllerDockerTab extends CController {
 	}
 
 	private function getContainerStates(string $hostid): array {
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['key_', 'lastvalue', 'lastclock'],
 			'hostids' => $hostid,
 			'search' => ['key_' => 'docker.container_info.state.status['],
@@ -717,7 +668,7 @@ class CControllerDockerTab extends CController {
 	}
 
 	private function getContainerHealth(string $hostid): array {
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['key_', 'lastvalue', 'lastclock'],
 			'hostids' => $hostid,
 			'search' => ['key_' => 'docker.container_info.state.health['],
@@ -748,19 +699,27 @@ class CControllerDockerTab extends CController {
 		if ($raw === null) {
 			return $this->wrapPanel(_('Volumes'),
 				(new CTableInfo())->setNoDataMessage(
-					_('No volume data collected yet. Data appears after the next "Docker: Volumes" item update.')
+					_('No volume data collected yet. Data appears after the next "Volumes" item update.')
 				)
 			);
 		}
 
-		$volumes = json_decode($raw, true) ?: [];
+		$volumes = DockerCollector::snapshot($raw);
+		if ($volumes === null) {
+			return $this->wrapPanel(_('Volumes'),
+				(new CTableInfo())->setNoDataMessage(_('The collected volume data is invalid.'))
+			);
+		}
 
 		$total_size = 0;
 		$in_use = 0;
+		$unused = 0;
 
 		foreach ($volumes as $volume) {
 			$total_size += (float) (($volume['UsageData'] ?? [])['Size'] ?? 0);
-			$in_use += (int) ((($volume['UsageData'] ?? [])['RefCount'] ?? 0) > 0);
+			$refs = DockerCollector::volumeReferences($volume);
+			$in_use += (int) ($refs > 0);
+			$unused += (int) ($refs === 0);
 		}
 
 		usort($volumes, static fn (array $a, array $b): int =>
@@ -773,7 +732,8 @@ class CControllerDockerTab extends CController {
 			[_('Volumes'), (string) count($volumes)],
 			[_('Total size'), DockerFormatter::bytes($total_size)],
 			[_('In use'), (string) $in_use],
-			[_('Unused'), (string) (count($volumes) - $in_use)]
+			[_('Unused'), (string) $unused],
+			[_('Unknown usage'), (string) (count($volumes) - $in_use - $unused)]
 		];
 
 		foreach ($pill_defs as [$label, $value]) {
@@ -790,7 +750,7 @@ class CControllerDockerTab extends CController {
 			$name = (string) ($volume['Name'] ?? '');
 			$is_anonymous = preg_match('/^[0-9a-f]{64}$/', $name) == 1;
 			$usage = $volume['UsageData'] ?? [];
-			$refcount = (int) ($usage['RefCount'] ?? 0);
+			$refcount = DockerCollector::volumeReferences($volume);
 
 			$table->addRow([
 				(new CSpan($is_anonymous ? substr($name, 0, 12) : $name))
@@ -801,7 +761,7 @@ class CControllerDockerTab extends CController {
 					->addClass('docker-image-id')
 					->setTitle((string) ($volume['Mountpoint'] ?? '')),
 				DockerFormatter::bytes(($usage['Size'] ?? 0)),
-				(new CSpan((string) $refcount))
+				(new CSpan((string) ($refcount ?? '-')))
 					->addClass($refcount > 0 ? 'docker-status-running' : 'docker-muted')
 			]);
 		}
@@ -1013,7 +973,7 @@ class CControllerDockerTab extends CController {
 		if ($snapshot['status'] === 'missing') {
 			return $this->wrapPanel(_('Compose'),
 				(new CTableInfo())->setNoDataMessage(
-					_('No container label data collected yet. Install the docker.containers.labels.raw UserParameter and import the bundled template.')
+					_('No container label data collected yet. Check the container labels item on this host.')
 				)
 			);
 		}
@@ -1036,7 +996,9 @@ class CControllerDockerTab extends CController {
 
 			$labels = $container['Labels'];
 			$project = trim((string) ($labels['com.docker.compose.project'] ?? ''));
-
+			if ($project === '') {
+				$project = trim((string) ($labels['io.podman.compose.project'] ?? ''));
+			}
 			if ($project === '') {
 				continue;
 			}
@@ -1054,18 +1016,18 @@ class CControllerDockerTab extends CController {
 			foreach ($labels as $key => $value) {
 				$key = (string) $key;
 
-				if (!str_starts_with($key, 'com.docker.compose.')) {
+				if (!preg_match('/^(?:com\.docker|io\.podman)\.compose\.(.+)$/', $key, $matches)) {
 					continue;
 				}
 
 				$formatted_value = is_scalar($value) || $value === null
 					? (string) $value
 					: json_encode($value, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
-				$compose_labels[$key] = $formatted_value;
-
-				if ($key !== 'com.docker.compose.project'
-						&& !str_starts_with($key, 'com.docker.compose.project.')
-						&& $key !== 'com.docker.compose.version') {
+				$suffix = $matches[1];
+				if (str_starts_with($suffix, 'project.') || $suffix === 'version') {
+					$compose_labels[$key] = $formatted_value;
+				}
+				elseif ($suffix !== 'project') {
 					$container_labels[$key] = $formatted_value;
 				}
 			}
@@ -1089,16 +1051,13 @@ class CControllerDockerTab extends CController {
 				'state' => $state,
 				'is_running' => $is_running,
 				'health' => $health,
-				'service' => (string) ($labels['com.docker.compose.service'] ?? ''),
-				'number' => (string) ($labels['com.docker.compose.container-number'] ?? ''),
+				'service' => (string) ($labels['com.docker.compose.service'] ?? $labels['io.podman.compose.service'] ?? ''),
+				'number' => (string) ($labels['com.docker.compose.container-number'] ?? $labels['io.podman.compose.container-number'] ?? ''),
 				'labels' => $container_labels
 			];
 
 			foreach ($compose_labels as $key => $value) {
-				if (str_starts_with($key, 'com.docker.compose.project.')
-						|| $key === 'com.docker.compose.version') {
-					$projects[$project]['metadata'][$key][$value] = true;
-				}
+				$projects[$project]['metadata'][$key][$value] = true;
 			}
 		}
 
@@ -1312,7 +1271,7 @@ class CControllerDockerTab extends CController {
 
 		if (!$project_nodes) {
 			$project_nodes[] = (new CTableInfo())->setNoDataMessage(
-				_('No Docker Compose projects found in the collected container labels.')
+				_('No Compose projects found in the collected container labels.')
 			);
 		}
 
@@ -1419,7 +1378,7 @@ class CControllerDockerTab extends CController {
 	}
 
 	private function makeNetworksPanel(string $hostid): CDiv {
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['key_', 'lastvalue', 'lastclock'],
 			'hostids' => $hostid,
 			'search' => ['key_' => 'docker.container_info.networks['],
@@ -1560,14 +1519,14 @@ class CControllerDockerTab extends CController {
 			->getUrl();
 
 		$docker_table = $this->makeProblemTable($docker_problems, $backurl,
-			_('No Docker-related problems found.')
+			_('No Container-related problems found.')
 		);
 		$other_table = $this->makeProblemTable($other_problems, $backurl,
 			_('No other host problems found.')
 		);
 
 		return $this->wrapPanel(_('Problems'), new CDiv([
-			(new CTag('h5', true, _('Docker-related problems')))->addClass('docker-subsection-title'),
+			(new CTag('h5', true, _('Container-related problems')))->addClass('docker-subsection-title'),
 			$docker_table,
 			$docker_paging,
 			(new CTag('h5', true, _('Other host problems')))->addClass('docker-subsection-title'),

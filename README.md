@@ -1,18 +1,18 @@
-# Docker Monitoring for Zabbix
+# Container Monitoring for Zabbix
 
-A frontend module for viewing Docker nodes, containers, problems and storage data collected by **Docker by Zabbix agent 2**. Module pages read data through the Zabbix API using the logged-in user's permissions.
+A frontend module for viewing Docker and Podman nodes, containers, problems and storage data collected by Zabbix agent 2. Module pages read data through the Zabbix API using the logged-in user's permissions.
 
-Open **Monitoring > Docker** for the node overview. The Docker menu stays selected on the overview, node detail and cleanup pages.
+Open **Monitoring > Containers** for the node overview. The Containers menu stays selected on the overview, node detail and cleanup pages.
 
 ## Features
 
 - **Node overview:** container totals, interface availability, problem severity badges and host tags. Filter by host group, host name or inventory notes, tags, container state and problems. Filters are saved per user. The overview refreshes according to the user's Zabbix refresh interval when Auto-refresh is enabled. Overview and cleanup URLs also include the displayed filters so they can be shared.
 - **Node detail:** container state, health, uptime, CPU, memory and network rates; CPU and memory sparklines cover the last 24 hours. Search names and notes, filter state and health, and sort name, CPU or memory across all containers on the selected node. Choose 10, 25, 50 or 100 rows per page and show or hide optional columns. Page size, sorting and visible columns are saved per user in Zabbix `CProfile`. Shared links preserve the host, host groups, active tab, search, state/health filters, chart range and table settings; opening a link does not save its table settings as your defaults.
 - **Container details:** a popup with CPU, memory and network charts, labels, ports and mounts. The native time selector controls chart ranges.
-- **Host panels:** Containers, Compose, Problems, Graphs, Images, Volumes, Mounts, Networks and Node info, including host inventory. Problems are split by Docker-template origin. Compose projects use `com.docker.compose.project` labels.
+- **Host panels:** Containers, Compose, Problems, Graphs, Images, Volumes, Mounts, Networks and Node info, including host inventory. Problems are split by container template origin. Compose projects use `com.docker.compose.project` or `io.podman.compose.project` labels.
 - **Cleanup overview:** an on-demand summary of potential unused images, stopped containers, unused volumes and estimated reclaimable storage, sorted by host. This page reads retained monitoring data and never runs prune or removal commands. See the limitations below.
 - **Image CSV export:** images with a collected creation timestamp older than the configured image-age threshold (365 days by default), with Team, Host, Notes, Image, Date and Used by containers columns. Usage lists container names separated by commas, including stopped containers, or `NOT IN USE` when no containers reference the image. Missing, stale or invalid usage data is marked `UNKNOWN`. Matching uses exact image IDs when available, otherwise image references. The Team column is currently blank. The export covers accessible monitored image items independently of the overview filters.
-- **Host integration:** Docker links replace Web links for qualifying hosts in host lists, host popups and global search. Qualification requires the Docker container-total item and a linked template whose visible name contains `Docker by Zabbix agent 2`. Global container search matches names and description items and can open a container popup directly.
+- **Host integration:** Containers links replace Web links for qualifying hosts in host lists, host popups and global search. Qualification requires the container-total item and a linked template whose visible name contains `Docker by Zabbix agent 2` or `Podman by Zabbix agent 2`. Global container search matches names and description items and can open a container popup directly.
 - **Themes:** styles for the Zabbix blue and dark themes, with visible focus styles and reduced-motion support. Sort controls support Enter and Space; host tabs currently require pointer activation.
 
 The detail page does not automatically refresh its container metrics. Reload it to obtain a new snapshot. Secondary panels load on demand; some remain cached until the page is reloaded. Freshness strips show the collected timestamps and configured item intervals.
@@ -24,15 +24,15 @@ The module targets Zabbix 7.0 and 8.0. Local runtime checks have been performed 
 | Component | Requirement |
 | --- | --- |
 | Zabbix frontend | Module support and access to the monitored hosts |
-| Zabbix agent 2 | Built-in Docker plugin, with access to the Docker socket |
-| Host template | Docker by Zabbix agent 2 |
-| Additional panels | Import the [bundled template](templates/docker_by_zabbix_agent_2.yaml) |
-| Container labels and Compose metadata | Install the [labels UserParameter](agent2/docker-labels.conf) |
+| Zabbix agent 2 | Docker plugin with socket access or Podman via local `web.page.get` items |
+| Host template | Docker by Zabbix agent 2 or LXP - Podman by Zabbix agent 2 |
+| Additional Docker panels | Import the [bundled template](templates/docker_by_zabbix_agent_2.yaml) |
+| Docker labels and Compose metadata | Install the [labels UserParameter](agent2/docker-labels.conf) |
 
 Module entry pages require permission to view Monitoring > Latest data. Problems and Graphs panels additionally check their corresponding Monitoring permissions. Zabbix API permissions restrict accessible host data.
 
 Sparklines use a fixed 0–100% scale. Memory history is shown as a percentage of
-Docker node memory; without a known node memory capacity, its sparkline shows no
+node memory; without a known node memory capacity, its sparkline shows no
 history. Values above 100% reach the top edge while tooltips retain the actual
 percentage.
 
@@ -46,10 +46,13 @@ results if a refresh fails.
 
 1. Place this repository in a directory under the Zabbix frontend's `modules` directory, for example `/usr/share/zabbix/modules/monitor_docker`. The folder name does not have to match the manifest ID.
 2. Ensure the frontend's web server user can read the module files.
-3. In **Administration > General > Modules**, select **Scan directory**, locate **Docker Monitoring**, and enable it.
-4. Configure Zabbix agent 2 on each Docker node with access to `/var/run/docker.sock`, and link the **Docker by Zabbix agent 2** template to the host.
-5. Import the [bundled template](templates/docker_by_zabbix_agent_2.yaml) through **Data collection > Templates > Import** for the extra datasets described below. The export uses the Zabbix 7.0 template format.
-6. Open **Monitoring > Docker** after collection starts. The overview and detail page identify Docker nodes through monitored `docker.containers.total` items.
+3. In **Administration > General > Modules**, select **Scan directory**, locate **Container Monitoring**, and enable it.
+4. For Docker, configure Zabbix agent 2 on each Docker node with access to `/var/run/docker.sock`, and link the **Docker by Zabbix agent 2** template to the host.
+5. For Docker, import the [bundled template](templates/docker_by_zabbix_agent_2.yaml) through **Data collection > Templates > Import** for the extra datasets described below. The export uses the Zabbix 7.0 template format.
+6. For Podman, import and link **LXP - Podman by Zabbix agent 2** using your own template export. The Podman template is distributed separately. Use the local Podman API and the template port and version macros. Keep the API bound to loopback. The template collects labels directly without the Docker UserParameter.
+7. Open **Monitoring > Containers** after collection starts. The overview and detail page identify nodes through monitored `docker.containers.total` or `podman.containers.total` items. Use one runtime per Zabbix host because metrics are grouped by host and container name.
+
+The Docker item examples below also apply to corresponding `podman.*` and `lxp.podman.*` items. Metrics absent from the Podman template, such as CPU throttling and network drop counts, remain unavailable.
 
 ### Container labels and Compose metadata
 
@@ -106,13 +109,9 @@ The value is a positive Zabbix time duration, for example `90d`, `12w` or `48h`.
 
 Cleanup candidates are estimates from stored snapshots. Image sizes can include shared layers, so their sum is not a guarantee of recoverable disk space.
 
-The current cleanup implementation has three known data-completeness limitations:
+Only an explicit volume reference count of zero qualifies a volume as unused. Missing and negative counts appear as unknown. If raw image usage is incomplete, the module checks retained container and image items. Unmatched container IDs prevent the retained snapshot from being used to estimate unused images.
 
-- If container-to-image matching is incomplete and no other candidates are counted, the host is omitted from the table. An absent host does not prove that it is clean.
-- Missing or negative volume reference counts are currently counted as unused. Such values do not establish that no container references the volume.
-- If an installation retains raw `docker.images` data but lacks usable raw `docker.data_usage` container data, the raw-image path can count images still used by containers as unused. That path does not fall back to the retained container-to-image dataset.
-
-These limitations affect the displayed candidates and estimates. The module itself performs no Docker cleanup operations.
+A host with no confirmed candidates is omitted from the table. Its absence does not establish that it is clean. The module never removes resources.
 
 ## Optional custom items and inventory
 
@@ -146,13 +145,13 @@ Node info also displays standard Zabbix host inventory. To populate it from Dock
 | `agent2/` | Labels UserParameter |
 | `tests/` | Standalone regression checks |
 
-Run the detail-controller regression checks with PHP:
+Run the container metrics and cleanup checks from a source checkout with PHP.
 
 ```sh
-php tests/docker_view_test.php
+php tools/test_container_metrics.php
 ```
 
-The checks cover a selected host beyond the search limit, all 75 fixture containers, legacy page parameters, group exclusions, unavailable hosts and resetting the selection. They use API fixtures and do not need a Zabbix database.
+The checks cover Docker and Podman item mapping, history IDs, collection intervals and cleanup with incomplete data. They use API fixtures and do not need a Zabbix database.
 
 ## Screenshots
 
@@ -162,7 +161,7 @@ The checks cover a selected host beyond the search limit, all 75 fixture contain
 
 ## Uninstall
 
-Disable **Docker Monitoring** in **Administration > General > Modules**, then remove its directory from the frontend's `modules` directory.
+Disable **Container Monitoring** in **Administration > General > Modules**, then remove its directory from the frontend's `modules` directory.
 
 Developed by Manuel Pesenti.
 

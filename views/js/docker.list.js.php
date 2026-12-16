@@ -85,7 +85,7 @@ window.monitor_docker_list = new class {
 	_reload() {
 		if (this._reloadRequest !== null) return this._reloadRequest;
 		this._autoRefresh.pause();
-		this._autoRefresh.setStatus(<?= json_encode(_('Loading Docker data...')) ?>);
+		this._autoRefresh.setStatus(<?= json_encode(_('Loading container data...')) ?>);
 
 		const url = new Curl(location.href);
 
@@ -123,7 +123,7 @@ window.monitor_docker_list = new class {
 				this._autoRefresh.updated();
 			})
 			.catch(() => {
-				this._autoRefresh.setStatus(<?= json_encode(_('Unable to refresh Docker data. Showing the last loaded values.')) ?>);
+				this._autoRefresh.setStatus(<?= json_encode(_('Unable to refresh container data. Showing the last loaded values.')) ?>);
 			})
 			.finally(() => {
 				this._reloadRequest = null;

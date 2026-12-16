@@ -15,7 +15,7 @@ class Module extends CModule {
 			->findOrAdd(_('Monitoring'))
 			->getSubmenu()
 			->insertAfter(_('Latest data'),
-				(new CMenuItem(_('Docker')))
+				(new CMenuItem(_('Containers')))
 					->setAction('docker.list')
 					->setAliases(['docker.view', 'docker.cleanup'])
 			);

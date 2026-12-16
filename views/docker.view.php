@@ -28,13 +28,13 @@ $makeSparkline = static function (array $itemids, string $kind, string $mode = '
 	];
 	if ($total !== null) {
 		$attributes['data-spark-total'] = $total;
-		$attributes['title'] = _('Memory usage as a percentage of Docker node memory');
+		$attributes['title'] = _('Memory usage as a percentage of container node memory');
 	}
 	return Sparkline::holder($attributes, $kind);
 };
 
 $html_page = (new CHtmlPage())
-	->setTitle(_('Docker'))
+	->setTitle(_('Containers'))
 	->setWebLayoutMode(CViewHelper::loadLayoutMode());
 
 $filter = (new CFilter())
@@ -107,8 +107,8 @@ if ($data['host'] === null) {
 		->addItem(
 			(new CTableInfo())->setNoDataMessage(
 				$data['hosts']
-					? _('Select a Docker node to view its containers.')
-					: _('No hosts with Docker metrics found. Link the "Docker by Zabbix agent 2" template to a host.')
+					? _('Select a container node to view its containers.')
+					: _('No hosts with container metrics found. Link the Docker or Podman template to a host.')
 			)
 		)
 		->show();
@@ -315,24 +315,19 @@ $makeSortHeader = static function (string $label, string $key): CSpan {
 	return SortableHeader::render($label, $key, '', ZBX_SORT_UP, ['attribute' => 'data-sort']);
 };
 
-$container_clocks = [];
-$container_delays = [];
-
-foreach ($data['container_data_sources'] as $source) {
-	$container_clocks = array_merge($container_clocks, $source['clocks']);
-	$container_delays = array_merge($container_delays, $source['delays']);
-}
+$container_clock = $data['freshness']['clock'];
+$container_delays = $data['freshness']['delays'];
 
 $container_data_sources = (new CDiv([
 	(new CSpan([
 		_('Updated').': ',
-		$container_clocks
-			? zbx_date2str(DATE_TIME_FORMAT_SECONDS, min($container_clocks))
-				.' ('.zbx_date2age(min($container_clocks)).')'
+		$container_clock
+			? zbx_date2str(DATE_TIME_FORMAT_SECONDS, $container_clock)
+				.' ('.zbx_date2age($container_clock).')'
 			: _('No value received')
 	])),
 	(new CSpan([_('Interval').': ', $container_delays
-		? implode(', ', array_values(array_unique($container_delays)))
+		? implode(', ', $container_delays)
 		: '-']))
 ]))->addClass('docker-data-freshness');
 

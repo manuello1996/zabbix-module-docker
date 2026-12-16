@@ -73,7 +73,7 @@ class CControllerDockerView extends CController {
 			])
 			: [];
 
-		$docker_items = API::Item()->get([
+		$docker_items = DockerCollector::items([
 			'output' => ['hostid'],
 			'groupids' => $groups ? array_keys($groups) : null,
 			'filter' => ['key_' => 'docker.containers.total'],
@@ -94,7 +94,7 @@ class CControllerDockerView extends CController {
 			])
 			: [];
 
-		// Validate against all eligible Docker hosts, independently of the display limit.
+		// Validate against all eligible container hosts, independently of the display limit.
 		if ($hostid !== '' && !array_key_exists($hostid, array_flip($docker_hostids))) {
 			$hostid = '';
 		}
@@ -157,7 +157,6 @@ class CControllerDockerView extends CController {
 			'host' => $host,
 			'overview' => null,
 			'containers' => [],
-			'container_data_sources' => [],
 			'node' => array_fill_keys(array_values(DockerCollector::NODE_KEYS), null),
 			'problems_by_severity' => [],
 			'agent_address' => ''
@@ -165,7 +164,6 @@ class CControllerDockerView extends CController {
 
 		if ($hostid !== '') {
 			$data = array_replace($data, DockerCollector::collect($hostid));
-			$data['container_data_sources'] = $this->containerDataSources($hostid);
 
 			$data['node'] = DockerCollector::nodeInfo($hostid);
 			$data['problems_by_severity'] = DockerCollector::problemsBySeverity($hostid);
@@ -184,44 +182,9 @@ class CControllerDockerView extends CController {
 		}
 
 		$response = new CControllerResponseData($data);
-		$response->setTitle(_('Docker'));
+		$response->setTitle(_('Containers'));
 
 		$this->setResponse($response);
-	}
-
-	private function containerDataSources(string $hostid): array {
-		$sources = [
-			['key' => 'docker.container_info.state.status[', 'master_key' => 'docker.container_info['],
-			['key' => 'docker.container_stats.cpu_pct_usage[', 'master_key' => 'docker.container_stats[']
-		];
-
-		foreach ($sources as &$source) {
-			$items = API::Item()->get([
-				'output' => ['lastclock'],
-				'hostids' => $hostid,
-				'search' => ['key_' => $source['key']],
-				'startSearch' => true,
-				'monitored' => true
-			]);
-			$source['clocks'] = array_values(array_filter(array_map(
-				static fn (array $item): int => (int) $item['lastclock'],
-				$items
-			)));
-			$master_items = API::Item()->get([
-				'output' => ['delay'],
-				'hostids' => $hostid,
-				'search' => ['key_' => $source['master_key']],
-				'startSearch' => true,
-				'monitored' => true
-			]);
-			$source['delays'] = array_values(array_unique(array_filter(array_map(
-				static fn (array $item): string => (string) $item['delay'],
-				$master_items
-			), static fn (string $delay): bool => $delay !== '' && $delay !== '0')));
-		}
-		unset($source);
-
-		return $sources;
 	}
 
 	public static function filterDockerHosts(array $hosts): array {
@@ -229,7 +192,7 @@ class CControllerDockerView extends CController {
 			return [];
 		}
 
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['hostid'],
 			'hostids' => array_keys($hosts),
 			'filter' => ['key_' => 'docker.containers.total'],

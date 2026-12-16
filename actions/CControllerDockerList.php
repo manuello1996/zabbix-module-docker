@@ -168,7 +168,7 @@ class CControllerDockerList extends CController {
 			])
 			: [];
 
-		$docker_items = API::Item()->get([
+		$docker_items = DockerCollector::items([
 			'output' => ['hostid'],
 			'filter' => ['key_' => 'docker.containers.total'],
 			'monitored' => true
@@ -296,7 +296,7 @@ class CControllerDockerList extends CController {
 			'active_tab' => CProfile::get('web.docker.list.filter.active', 1),
 			'refresh_interval' => AutoRefresh::interval(timeUnitToSeconds(CWebUser::getRefresh()))
 		]);
-		$response->setTitle(_('Docker nodes'));
+		$response->setTitle(_('Container nodes'));
 
 		$this->setResponse($response);
 	}
@@ -309,7 +309,7 @@ class CControllerDockerList extends CController {
 			'lxp.docker.sum_unhealthy' => 'unhealthy'
 		];
 		$metrics = array_fill_keys($hostids, array_fill_keys(array_values($keys), null));
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['hostid', 'key_', 'lastvalue', 'lastclock'],
 			'hostids' => $hostids,
 			'filter' => ['key_' => array_keys($keys)],
@@ -346,7 +346,7 @@ class CControllerDockerList extends CController {
 			return [];
 		}
 
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['hostid', 'key_', 'lastvalue', 'lastclock'],
 			'hostids' => array_keys($hosts),
 			'filter' => ['key_' => array_keys(self::NODE_KEYS)],

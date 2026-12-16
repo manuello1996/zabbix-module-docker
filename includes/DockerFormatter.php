@@ -44,10 +44,10 @@ class DockerFormatter {
 			'is_running' => $container['is_running'],
 			'cpu' => $container['is_running'] && $container['cpu'] !== null
 				? sprintf('%.2f %%', (float) $container['cpu'])
-				: '0 %',
+				: ($container['is_running'] ? self::noData() : '0 %'),
 			'memory' => $container['is_running'] && $container['memory'] !== null
 				? self::bytes((float) $container['memory'])
-				: '0 B',
+				: ($container['is_running'] ? self::noData() : '0 B'),
 			'net_in' => self::rate($container['is_running'] ? $container['net_in'] : 0),
 			'net_out' => self::rate($container['is_running'] ? $container['net_out'] : 0),
 			'uptime' => $container['uptime'] !== null
@@ -63,7 +63,7 @@ class DockerFormatter {
 	private static function containerState(array $container): array {
 		switch ($container['status']) {
 			case 'running':
-				return [_('Up').' '.self::shortDuration($container['uptime'] ?? 0), 'up'];
+				return [_('Up').($container['uptime'] !== null ? ' '.self::shortDuration($container['uptime']) : ''), 'up'];
 
 			case 'restarting':
 				return [_('Restarting').' ('.(int) ($container['restarts'] ?? 0).')', 'restarting'];
@@ -117,7 +117,7 @@ class DockerFormatter {
 	}
 
 	public static function rate($value): string {
-		return Formatting::binaryRate($value);
+		return $value === null ? self::noData() : Formatting::binaryRate($value);
 	}
 
 	public static function noData(): string {

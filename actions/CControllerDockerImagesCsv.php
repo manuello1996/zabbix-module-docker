@@ -31,8 +31,8 @@ class CControllerDockerImagesCsv extends CController {
 		$old_items = [];
 		$rows = [];
 
-		// Fetch all image creation items in one API request. This avoids an API request per Docker host.
-		$items = API::Item()->get([
+		// Fetch all image creation items in one API request. This avoids an API request per container host.
+		$items = DockerCollector::items([
 			'output' => ['hostid', 'name', 'key_', 'lastvalue', 'lastclock'],
 			'search' => ['key_' => self::IMAGE_CREATED_KEY_PREFIX],
 			'startSearch' => true,
@@ -97,7 +97,7 @@ class CControllerDockerImagesCsv extends CController {
 		);
 
 		$response = new CControllerResponseData(['rows' => $rows]);
-		$response->setFileName('docker_images_older_than_'.$image_age['filename'].'_'.date('Y-m-d').'.csv');
+		$response->setFileName('container_images_older_than_'.$image_age['filename'].'_'.date('Y-m-d').'.csv');
 		$this->setResponse($response);
 	}
 
@@ -106,7 +106,7 @@ class CControllerDockerImagesCsv extends CController {
 			return [];
 		}
 
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['hostid', 'key_', 'lastvalue', 'lastclock'],
 			'hostids' => $hostids,
 			'search' => ['key_' => ['docker.containers.image_usage', 'docker.container_info.image_id[']],
@@ -123,8 +123,8 @@ class CControllerDockerImagesCsv extends CController {
 			}
 
 			if ($item['key_'] === 'docker.containers.image_usage') {
-				$containers = json_decode($item['lastvalue'], true);
-				if (is_array($containers) && substr(ltrim($item['lastvalue']), 0, 1) === '[') {
+				$containers = DockerCollector::snapshot($item['lastvalue']);
+				if ($containers !== null) {
 					$snapshots[$item['hostid']] = $containers;
 				}
 			}

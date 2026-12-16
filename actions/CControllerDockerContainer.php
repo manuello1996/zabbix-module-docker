@@ -93,7 +93,7 @@ class CControllerDockerContainer extends CController {
 			}
 		}
 
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['itemid', 'name', 'key_', 'units', 'value_type', 'lastvalue', 'lastclock'],
 			'selectValueMap' => ['mappings'],
 			'hostids' => $hostid,
@@ -226,7 +226,7 @@ class CControllerDockerContainer extends CController {
 
 	private function storedContainerDatasets(string $hostid, array $keys): array {
 		$datasets = array_fill_keys($keys, null);
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['key_', 'lastvalue', 'lastclock'],
 			'hostids' => $hostid,
 			'filter' => ['key_' => $keys],

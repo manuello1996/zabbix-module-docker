@@ -18,8 +18,6 @@ use Modules\MonitorDocker\Includes\DockerCollector;
  * search controllers. In particular, it can coexist with Better Search.
  */
 class CControllerDockerIntegration extends CController {
-	private const TEMPLATE_NAME = 'Docker by Zabbix agent 2';
-
 	private const CONTAINER_KEY_PREFIXES = [
 		'docker.container.description[',
 		'docker.container_info.state.status['
@@ -62,7 +60,7 @@ class CControllerDockerIntegration extends CController {
 
 	/**
 	 * Return only hosts visible to the current user and linked to a template
-	 * whose visible name contains the requested Docker template name.
+	 * whose visible name contains a supported container template name.
 	 */
 	private function getDockerHostids(array $hostids = []): array {
 		$item_options = [
@@ -74,24 +72,19 @@ class CControllerDockerIntegration extends CController {
 			$item_options['hostids'] = $hostids;
 		}
 
-		$candidate_hostids = array_values(array_unique(array_column(API::Item()->get($item_options), 'hostid')));
+		$candidate_hostids = array_values(array_unique(array_column(DockerCollector::items($item_options), 'hostid')));
 
 		if (!$candidate_hostids) {
 			return [];
 		}
 
 		$templates = API::Template()->get([
-			'output' => ['templateid', 'name'],
-			'search' => ['name' => self::TEMPLATE_NAME]
+			'output' => ['templateid'],
+			'search' => ['name' => DockerCollector::TEMPLATE_NAMES],
+			'searchByAny' => true
 		]);
 
-		$templateids = [];
-
-		foreach ($templates as $template) {
-			if (stripos($template['name'], self::TEMPLATE_NAME) !== false) {
-				$templateids[] = $template['templateid'];
-			}
-		}
+		$templateids = array_column($templates, 'templateid');
 
 		if (!$templateids) {
 			return [];
@@ -124,7 +117,7 @@ class CControllerDockerIntegration extends CController {
 			return ['containers' => [], 'total' => 0];
 		}
 
-		$items = API::Item()->get([
+		$items = DockerCollector::items([
 			'output' => ['hostid', 'key_', 'lastvalue', 'lastclock'],
 			'hostids' => array_keys($hosts),
 			'search' => ['key_' => self::CONTAINER_KEY_PREFIXES],

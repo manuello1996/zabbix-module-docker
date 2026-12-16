@@ -31,12 +31,9 @@ class CControllerDockerCleanup extends CController {
 	 * frontend API. The raw items are still queried for installations that do
 	 * retain them; the remaining sources are retained fallbacks.
 	 */
-	private const RAW_DATASET_KEYS = [
+	private const DATASET_KEYS = [
 		'docker.images',
-		'docker.data_usage'
-	];
-
-	private const STORED_ITEM_PREFIXES = [
+		'docker.data_usage',
 		'docker.containers.stopped',
 		'docker.volumes.raw'
 	];
@@ -157,7 +154,7 @@ class CControllerDockerCleanup extends CController {
 				'preservekeys' => true
 			])
 			: [];
-		$docker_items = API::Item()->get([
+		$docker_items = DockerCollector::items([
 			'output' => ['hostid'],
 			'filter' => ['key_' => 'docker.containers.total'],
 			'monitored' => true
@@ -196,20 +193,10 @@ class CControllerDockerCleanup extends CController {
 			])
 			: [];
 		$raw_items = $hosts
-			? API::Item()->get([
+			? DockerCollector::items([
 				'output' => ['hostid', 'key_', 'lastvalue', 'lastclock'],
 				'hostids' => array_keys($hosts),
-				'filter' => ['key_' => self::RAW_DATASET_KEYS],
-				'monitored' => true
-			])
-			: [];
-		$stored_items = $hosts
-			? API::Item()->get([
-				'output' => ['hostid', 'key_', 'lastvalue', 'lastclock'],
-				'hostids' => array_keys($hosts),
-				'search' => ['key_' => self::STORED_ITEM_PREFIXES],
-				'searchByAny' => true,
-				'startSearch' => true,
+				'filter' => ['key_' => self::DATASET_KEYS],
 				'monitored' => true
 			])
 			: [];
@@ -220,30 +207,40 @@ class CControllerDockerCleanup extends CController {
 				continue;
 			}
 
-			$datasets[$item['hostid']][$item['key_']] = $item;
+			$key = match ($item['key_']) {
+				'docker.containers.stopped' => 'stopped',
+				'docker.volumes.raw' => 'volumes',
+				default => $item['key_']
+			};
+			$datasets[$item['hostid']][$key] = $item;
 		}
 
-		foreach ($stored_items as $item) {
-			if (!DockerCollector::hasRecentValue($item)) {
-				continue;
+		// Only skip the retained fallback when raw images have complete usage data.
+		foreach ($datasets as &$dataset) {
+			if (isset($dataset['docker.data_usage'])) {
+				$dataset['docker.data_usage']['data'] = $this->dataset($dataset['docker.data_usage']);
+				unset($dataset['docker.data_usage']['lastvalue']);
 			}
 
-			if ($item['key_'] === 'docker.containers.stopped') {
-				$datasets[$item['hostid']]['stopped'] = $item;
-				continue;
-			}
-
-			if ($item['key_'] === 'docker.volumes.raw') {
-				$datasets[$item['hostid']]['volumes'] = $item;
+			if (isset($dataset['docker.images'])) {
+				$images = DockerCollector::snapshot($dataset['docker.images']['lastvalue']);
+				$containers = $dataset['docker.data_usage']['data']['Containers'] ?? null;
+				if ($images === null || !is_array($containers) || !$this->hasRawImageUsage($images, $containers)) {
+					unset($dataset['docker.images']);
+				}
+				else {
+					$dataset['docker.images']['data'] = $images;
+					unset($dataset['docker.images']['lastvalue']);
+				}
 			}
 		}
+		unset($dataset);
 
-		/* Same persisted-data join used by the Images tab; no live Docker calls. */
 		$image_usage_hostids = array_keys(array_filter($hosts,
 			static fn (array $host): bool => !isset($datasets[$host['hostid']]['docker.images'])
 		));
 		$image_usage_items = $image_usage_hostids
-			? API::Item()->get([
+			? DockerCollector::items([
 				'output' => ['hostid', 'name', 'key_', 'lastvalue', 'lastclock'],
 				'hostids' => $image_usage_hostids,
 				'search' => ['key_' => self::IMAGE_USAGE_ITEM_PREFIXES],
@@ -332,7 +329,7 @@ class CControllerDockerCleanup extends CController {
 			'sortorder' => $sortorder,
 			'active_tab' => CProfile::get('web.docker.cleanup.filter.active', 1)
 		]);
-		$response->setTitle(_('Docker Cleanup'));
+		$response->setTitle(_('Container cleanup'));
 
 		$this->setResponse($response);
 	}
@@ -353,20 +350,38 @@ class CControllerDockerCleanup extends CController {
 		});
 	}
 
+	private function hasRawImageUsage(array $images, array $containers): bool {
+		$ids = [];
+		foreach ($images as $image) {
+			if (empty($image['Id'])) {
+				return false;
+			}
+			$ids[$this->imageId($image['Id'])] = true;
+		}
+
+		foreach ($containers as $container) {
+			if (!isset($ids[$this->imageId($container['ImageID'] ?? '')])) {
+				return false;
+			}
+		}
+
+		return true;
+	}
+
 	private function summarizeHost(array $items): array {
 		$images_item = $items['docker.images'] ?? null;
 		$data_usage_item = $items['docker.data_usage'] ?? null;
 		$image_usage_item = $items['image_usage'] ?? null;
-		$images = $this->dataset($images_item);
-		$data_usage = $this->dataset($data_usage_item);
-		$raw_containers = is_array($data_usage['Containers'] ?? null) ? $data_usage['Containers'] : [];
-		$raw_volumes = is_array($data_usage['Volumes'] ?? null) ? $data_usage['Volumes'] : [];
-		$containers = $data_usage_item !== null ? $raw_containers : [];
-		$volumes = $data_usage_item !== null ? $raw_volumes : $this->dataset($items['volumes'] ?? null);
+		$images = $images_item['data'] ?? [];
+		$data_usage = $data_usage_item['data'] ?? [];
+		$containers = is_array($data_usage['Containers'] ?? null) ? $data_usage['Containers'] : [];
+		$volumes = is_array($data_usage['Volumes'] ?? null)
+			? $data_usage['Volumes']
+			: $this->dataset($items['volumes'] ?? null);
 		$stopped_item = $items['stopped'] ?? null;
 		$used_image_ids = [];
 
-		foreach ($raw_containers as $container) {
+		foreach ($containers as $container) {
 			if (is_array($container) && ($image_id = $this->imageId($container['ImageID'] ?? '')) !== '') {
 				$used_image_ids[$image_id] = true;
 			}
@@ -380,7 +395,7 @@ class CControllerDockerCleanup extends CController {
 
 		if ($images_item !== null) {
 			foreach ($images as $image) {
-				if (!is_array($image) || array_key_exists($this->imageId($image['Id'] ?? ''), $used_image_ids)) {
+				if (isset($used_image_ids[$this->imageId($image['Id'])])) {
 					continue;
 				}
 
@@ -388,16 +403,17 @@ class CControllerDockerCleanup extends CController {
 				$bytes += max(0.0, (float) ($image['Size'] ?? 0));
 			}
 		}
-		elseif ($image_usage_item !== null) {
+		elseif ($image_usage_item !== null
+				&& ($snapshot = DockerCollector::snapshot($image_usage_item['lastvalue'])) !== null) {
 			[$image_count, $image_bytes, $image_data_available] = $this->summarizeDiscoveredImages(
 				$items['discovered_images'] ?? [],
-				$this->dataset($image_usage_item),
+				$snapshot,
 				$items['container_image_ids'] ?? []
 			);
 			$bytes += $image_bytes;
 		}
 
-		if ($data_usage_item === null && $stopped_item !== null) {
+		if (!is_array($data_usage['Containers'] ?? null) && $stopped_item !== null) {
 			$container_count = max(0, (int) $stopped_item['lastvalue']);
 		}
 		else {
@@ -416,7 +432,7 @@ class CControllerDockerCleanup extends CController {
 		foreach ($volumes as $volume) {
 			$usage = is_array($volume) ? (array) ($volume['UsageData'] ?? []) : [];
 
-			if (!is_array($volume) || (int) ($usage['RefCount'] ?? 0) > 0) {
+			if (!is_array($volume) || DockerCollector::volumeReferences($volume) !== 0) {
 				continue;
 			}
 
@@ -424,7 +440,7 @@ class CControllerDockerCleanup extends CController {
 			$bytes += max(0.0, (float) ($usage['Size'] ?? 0));
 		}
 
-		$lastclocks = $this->lastclocks($items);
+		$lastclocks = array_filter(array_column($items, 'lastclock'));
 
 		return [
 			'images' => $image_count,
@@ -461,7 +477,7 @@ class CControllerDockerCleanup extends CController {
 			));
 
 			if (!$names) {
-				continue;
+				return [0, 0.0, false];
 			}
 
 			$container_count++;
@@ -469,8 +485,8 @@ class CControllerDockerCleanup extends CController {
 			$image_id = (string) ($container['ImageID'] ?? $container_image_ids[$container_name] ?? '');
 			$normalized_id = $this->imageId($image_id);
 			$image_ref = (string) ($container['Image'] ?? '');
-			$image_key = $normalized_id !== '' && array_key_exists($normalized_id, $image_ids)
-				? $image_ids[$normalized_id]
+			$image_key = $normalized_id !== ''
+				? ($image_ids[$normalized_id] ?? null)
 				: ($image_names[$image_ref] ?? null);
 
 			if ($image_key === null) {
@@ -510,17 +526,5 @@ class CControllerDockerCleanup extends CController {
 
 	private function imageId($image_id): string {
 		return strtolower((string) preg_replace('/^sha256:/', '', (string) $image_id));
-	}
-
-	private function lastclocks(array $items): array {
-		$clocks = [];
-
-		array_walk_recursive($items, static function ($value, $key) use (&$clocks): void {
-			if ($key === 'lastclock') {
-				$clocks[] = (int) $value;
-			}
-		});
-
-		return array_filter($clocks);
 	}
 }

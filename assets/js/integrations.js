@@ -109,7 +109,7 @@
 
 		link.dataset.dockerHostLink = '1';
 		link.href = dockerUrl(hostid);
-		link.textContent = 'Docker';
+		link.textContent = 'Containers';
 		cell.replaceChildren(link);
 	}
 
@@ -258,7 +258,7 @@
 
 				for (const item of section.items || []) {
 					if (item.label === t('Web')) {
-						item.label = 'Docker';
+						item.label = 'Containers';
 						item.url = dockerUrl(options.hostid);
 						item.disabled = false;
 						delete item.clickCallback;
@@ -294,10 +294,10 @@
 		section.id = 'docker-search-containers';
 		head.className = 'section-head';
 		body.className = 'section-body';
-		title.textContent = 'Docker Containers';
+		title.textContent = 'Containers';
 		table.className = 'list-table';
 
-		['Container', 'Notes', 'Docker Host', 'Host IP', 'Host DNS', 'Host Notes'].forEach((label) => {
+		['Container', 'Notes', 'Container host', 'Host IP', 'Host DNS', 'Host Notes'].forEach((label) => {
 			const cell = document.createElement('th');
 
 			cell.textContent = label;
